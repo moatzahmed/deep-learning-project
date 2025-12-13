@@ -1,0 +1,151 @@
+import os
+
+plantdisease_path = "/kaggle/input/plantdisease"
+if os.path.exists(plantdisease_path):
+    print(f"Found the plantdisease dataset at this path, {plantdisease_path}.")
+    
+    print("Contents of the plantdisease dataset are as follows.")
+    items = os.listdir(plantdisease_path)
+    
+    for item in items:
+        item_path = os.path.join(plantdisease_path, item)
+        
+        if os.path.isdir(item_path):
+            subitems = os.listdir(item_path)[:5]
+            print(f"   {item}/")
+            
+            images = [f for f in os.listdir(item_path) 
+                     if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+            
+            if images:
+                print(f"      It has {len(images)} images in there.")
+                print(f"      One example is {images[0]}.")
+                
+                if len(images) > 10:
+                    print(f"      This seems like a folder for a plant disease class.")
+        else:
+            print(f"   {item}")
+    
+    print(f"Total number of items in this dataset is {len(items)}.")
+    
+    print("=" * 60)
+    print("Now searching for the PlantVillage structure.")
+    
+    possible_paths = []
+    
+    for item in items:
+        item_path = os.path.join(plantdisease_path, item)
+        
+        if os.path.isdir(item_path):
+            subdirs = [d for d in os.listdir(item_path) 
+                      if os.path.isdir(os.path.join(item_path, d))]
+            
+            if subdirs:
+                for subdir in subdirs[:3]:
+                    subdir_path = os.path.join(item_path, subdir)
+                    subdir_images = [f for f in os.listdir(subdir_path) 
+                                    if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+                    
+                    if subdir_images:
+                        print(f"Found a class structure in this spot, {item}/{subdir}.")
+                        possible_paths.append(item_path)
+                        break
+    
+    if possible_paths:
+        print(f"Most likely path for PlantVillage is {possible_paths[0]}.")
+        DATA_PATH = possible_paths[0]
+    else:
+        dirs_with_images = []
+        for item in items:
+            item_path = os.path.join(plantdisease_path, item)
+            if os.path.isdir(item_path):
+                images = [f for f in os.listdir(item_path) 
+                         if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+                if images:
+                    dirs_with_images.append(item_path)
+        
+        if dirs_with_images:
+            print(f"Found {len(dirs_with_images)} directories that have images.")
+            DATA_PATH = plantdisease_path
+        else:
+            print("Could not find any directories with images.")
+            DATA_PATH = None
+else:
+    print("The plantdisease dataset is not there at the expected spot.")
+    DATA_PATH = None
+
+print("=" * 60)
+print("Checking the other dataset called plant-disease-classification-resnet-99-2.")
+
+other_path = "/kaggle/input/plant-disease-classification-resnet-99-2"
+if os.path.exists(other_path):
+    print(f"Found that dataset right here, {other_path}.")
+    
+    items = os.listdir(other_path)
+    print(f"   There are {len(items)} items inside.")
+    print(f"   The first five are {items[:5]}.")
+    
+    if "PlantVillage" in items:
+        print("   It has a PlantVillage folder in it.")
+        if not DATA_PATH:
+            DATA_PATH = os.path.join(other_path, "PlantVillage")
+else:
+    print("That dataset is not available.")
+
+print("=" * 60)
+print("Here is the final result.")
+if DATA_PATH:
+    print(f"We will go with this path, {DATA_PATH}.")
+    
+    print("Counting up the images in the chosen path.")
+    
+    total_images = 0
+    classes_found = []
+    
+    for item in os.listdir(DATA_PATH):
+        item_path = os.path.join(DATA_PATH, item)
+        
+        if os.path.isdir(item_path):
+            images = [f for f in os.listdir(item_path) 
+                     if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+            
+            if images:
+                classes_found.append(item)
+                total_images += len(images)
+                print(f"   {item} has {len(images)} images.")
+    
+    print("Summary of what we have.")
+    print(f"   Number of classes is {len(classes_found)}.")
+    print(f"   Total images come to {total_images}.")
+    
+    if total_images > 0:
+        print("Success. We found a real PlantVillage dataset.")
+        print(f"   The path is {DATA_PATH}.")
+        print("   All set for training the model.")
+    else:
+        print(f"No images turned up in {DATA_PATH}.")
+        print("Let me look a bit deeper.")
+        
+        print("Searching through subfolders for images.")
+        image_count = 0
+        for root, dirs, files in os.walk(DATA_PATH):
+            images_in_dir = [f for f in files if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+            if images_in_dir:
+                image_count += len(images_in_dir)
+                print(f"   Found {len(images_in_dir)} images in {root}.")
+        
+        if image_count > 0:
+            print(f"Found a total of {image_count} images.")
+        else:
+            print(f"No images anywhere inside {DATA_PATH}.")
+else:
+    print("No good dataset showed up.")
+    print("Let us try finding the data by hand.")
+    
+    print("Manual look at the plantdisease dataset.")
+    !find /kaggle/input/plantdisease -type f -name "*.jpg" | head -10
+    !find /kaggle/input/plantdisease -type d | head -20
+
+print("=" * 60)
+print("Ready to move on with the actual data.")
+print("=" * 60)
