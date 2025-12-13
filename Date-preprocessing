@@ -1,0 +1,116 @@
+# DATA PREPROCESSING PIPELINE
+
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torchvision import datasets, transforms
+from torch.utils.data import DataLoader, random_split
+
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import pandas as pd
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+import os
+import json
+from tqdm.notebook import tqdm
+
+print("Libraries imported successfully")
+
+# ------------------------- Set device --------------------------
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"Using device: {device}")
+if torch.cuda.is_available():
+    print(f"GPU: {torch.cuda.get_device_name(0)}")
+
+ 
+# -------------------------- Dataset path and parameters --------------------------
+ 
+DATA_PATH = "/kaggle/input/plantdisease/PlantVillage"
+IMG_SIZE = 224
+BATCH_SIZE = 32
+RANDOM_SEED = 42
+
+ 
+#-------------------------- Set random seeds for reproducibility --------------------------
+ 
+torch.manual_seed(RANDOM_SEED)
+np.random.seed(RANDOM_SEED)
+
+
+#  -------------------------- Check dataset exists --------------------------
+ 
+if not os.path.exists(DATA_PATH):
+    raise FileNotFoundError(f"Dataset not found at {DATA_PATH}")
+
+ 
+# -------------------------- Define data transforms --------------------------
+
+val_transform = transforms.Compose([
+    transforms.Resize((IMG_SIZE, IMG_SIZE)),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+])
+
+train_transform = transforms.Compose([
+    transforms.Resize((IMG_SIZE + 32, IMG_SIZE + 32)),
+    transforms.RandomCrop(IMG_SIZE),
+    transforms.RandomHorizontalFlip(p=0.5),
+    transforms.RandomRotation(15),
+    transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
+])
+
+
+# -------------------------- Load dataset --------------------------
+
+
+full_dataset = datasets.ImageFolder(root=DATA_PATH)
+class_names = full_dataset.classes
+class_to_idx = full_dataset.class_to_idx
+print(f"Dataset loaded: {len(full_dataset)} images, {len(class_names)} classes")
+
+
+# -------------------------- Split dataset --------------------------
+
+train_size = int(0.7 * len(full_dataset))
+val_size = int(0.15 * len(full_dataset))
+test_size = len(full_dataset) - train_size - val_size
+
+train_dataset, val_dataset, test_dataset = random_split(
+    full_dataset, [train_size, val_size, test_size],
+    generator=torch.Generator().manual_seed(RANDOM_SEED)
+)
+
+# Apply transforms
+def apply_transform_to_subset(subset, transform):
+    subset.dataset.transform = transform
+    return subset
+
+train_dataset = apply_transform_to_subset(train_dataset, train_transform)
+val_dataset = apply_transform_to_subset(val_dataset, val_transform)
+test_dataset = apply_transform_to_subset(test_dataset, val_transform)
+
+# _________________ Create DataLoaders _________________ 
+
+train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True,
+                          num_workers=2, pin_memory=torch.cuda.is_available())
+val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False,
+                        num_workers=2, pin_memory=torch.cuda.is_available())
+test_loader = DataLoader(test_dataset, batch_size=BATCH_SIZE, shuffle=False,
+                         num_workers=2, pin_memory=torch.cuda.is_available())
+
+print(f"DataLoaders created: {len(train_loader)} train batches, "
+      f"{len(val_loader)} val batches, {len(test_loader)} test batches")
+
+# ------------------------- CREATE OUTPUT DIRECTORIES --------------------------
+
+os.makedirs('/kaggle/working/models', exist_ok=True)
+os.makedirs('/kaggle/working/evaluation', exist_ok=True)
+os.makedirs('/kaggle/working/plots', exist_ok=True)
+
+print("Setup and preprocessing complete")
+print("="*80)
