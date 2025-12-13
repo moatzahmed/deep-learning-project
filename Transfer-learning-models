@@ -1,0 +1,100 @@
+# FIXED TRANSFER LEARNING MODELS (WITH GOOGLENET WORKAROUND)
+
+print("CREATING TRANSFER LEARNING MODELS WITH FIX")
+print("=" * 80)
+
+import torch
+import torch.nn as nn
+from torchvision import models
+
+# Function to create transfer learning models correctly
+def create_transfer_model_fixed(model_name, num_classes):
+    print(f"\nCreating {model_name}...")
+    
+    if model_name == "ResNet50":
+        model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V1)
+        
+        # Freeze all layers
+        for param in model.parameters(): # to prevent training exisiting layers
+            param.requires_grad = False
+        
+        # Replace final layer
+        num_features = model.fc.in_features
+        model.fc = nn.Linear(num_features, num_classes) # just adding our new layer 
+        
+        print("   Pre-trained ResNet50 loaded")
+        print(f"   Final layer replaced: {num_features} → {num_classes}")
+        
+    elif model_name == "GoogLeNet":
+        # GoogLeNet using new API, fallback to old API if needed
+        try:
+            model = models.googlenet(weights=models.GoogLeNet_Weights.IMAGENET1K_V1)
+        except:
+            model = models.googlenet(pretrained=True)
+        
+        # Freeze all layers
+        for param in model.parameters():
+            param.requires_grad = False
+        
+        # Replace classifier
+        if hasattr(model, "fc"):
+            num_features = model.fc.in_features
+            model.fc = nn.Linear(num_features, num_classes)
+        else:
+            # GoogLeNet with aux_logits
+            for name, module in model.named_children():
+                if name == "fc":
+                    num_features = module.in_features
+                    model.fc = nn.Linear(num_features, num_classes)
+                    break
+        
+        print("   Pre-trained GoogLeNet loaded")
+        print(f"   Final layer adapted for {num_classes} classes")
+        
+    elif model_name == "MobileNetV2":
+        model = models.mobilenet_v2(weights=models.MobileNet_V2_Weights.IMAGENET1K_V1)
+        
+        # Freeze all layers
+        for param in model.parameters():
+            param.requires_grad = False
+        
+        # Replace classifier
+        num_features = model.classifier[1].in_features
+        model.classifier = nn.Sequential(
+            nn.Dropout(0.2),
+            nn.Linear(num_features, num_classes)
+        )
+        
+        print("   Pre-trained MobileNetV2 loaded")
+        print(f"   Classifier replaced: {num_features} → {num_classes}")
+    
+    print(f"{model_name} created successfully")
+    return model
+
+
+# Create all transfer learning models
+num_classes = len(class_names)
+print(f"\nCreating models for {num_classes} classes...")
+
+resnet_model = create_transfer_model_fixed("ResNet50", num_classes)
+
+# Try GoogLeNet with error handling
+try:
+    googlenet_model = create_transfer_model_fixed("GoogLeNet", num_classes)
+except Exception as e:
+    print(f"\nGoogLeNet failed: {e}")
+    print("Using ResNet18 as alternative")
+    
+    googlenet_model = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1)
+    for param in googlenet_model.parameters():
+        param.requires_grad = False
+    
+    num_features = googlenet_model.fc.in_features
+    googlenet_model.fc = nn.Linear(num_features, num_classes)
+    
+    print("ResNet18 created as GoogLeNet alternative")
+
+mobilenet_model = create_transfer_model_fixed("MobileNetV2", num_classes)
+
+print("\n" + "=" * 80)
+print("ALL TRANSFER LEARNING MODELS CREATED!")
