@@ -1,0 +1,244 @@
+# ---------------------- IMPROVED FINE-TUNING FUNCTION ----------------------
+
+def improved_fine_tune(model, model_name, train_loader, val_loader, 
+                       epochs=10, learning_rate=0.0001, device=device,
+                       unfreeze_last_n_layers=3):
+    """
+    Improved fine-tuning with proper training
+    Args:
+        unfreeze_last_n_layers: How many layers to unfreeze (0 = only last layer)
+    """
+    
+    print(f"\nIMPROVED Fine-tuning {model_name}...")
+    print("-" * 60)
+    
+    model = model.to(device)
+    criterion = nn.CrossEntropyLoss()
+    
+    # -------------------- STRATEGIC UNFREEZING --------------------
+    if unfreeze_last_n_layers > 0:
+                
+        # For different model architectures
+        if "ResNet" in model_name:
+            # For ResNet: unfreeze last n layers
+            total_layers = len(list(model.children()))
+            layers_to_unfreeze = list(model.children())[-unfreeze_last_n_layers:]
+            
+            # Freeze all first
+            for param in model.parameters():
+                param.requires_grad = False
+            
+            # Unfreeze selected layers
+            for layer in layers_to_unfreeze:
+                for param in layer.parameters():
+                    param.requires_grad = True
+                    
+        elif "MobileNet" in model_name:
+            # For MobileNetV2: unfreeze last inverted residual blocks
+            for param in model.parameters():
+                param.requires_grad = False
+            
+            # Unfreeze classifier and some feature layers
+            for param in model.classifier.parameters():
+                param.requires_grad = True
+                
+            # Unfreeze last few feature blocks
+            total_blocks = len(model.features)
+            for i in range(total_blocks - unfreeze_last_n_layers, total_blocks):
+                for param in model.features[i].parameters():
+                    param.requires_grad = True
+                    
+    
+    # -------------------- OPTIMIZER WITH WEIGHT DECAY --------------------
+    params_to_train = [p for p in model.parameters() if p.requires_grad]
+    optimizer = optim.AdamW(params_to_train, lr=learning_rate, weight_decay=1e-4)
+    
+    # -------------------- LEARNING RATE SCHEDULER --------------------
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    
+    # -------------------- TRAINING HISTORY --------------------
+    history = {
+        'train_loss': [], 'train_acc': [],
+        'val_loss': [], 'val_acc': [],
+        'learning_rate': []
+    }
+    
+    best_val_acc = 0.0
+    best_model_state = None
+    
+    # -------------------- TRAINING LOOP --------------------
+    for epoch in range(epochs):
+        print(f"\nEpoch {epoch+1}/{epochs}")
+        print("-" * 20)
+        
+        model.train()
+        train_loss = 0.0
+        train_correct = 0
+        train_total = 0
+        
+        for inputs, labels in tqdm(train_loader, desc="Training", leave=False):
+            inputs, labels = inputs.to(device), labels.to(device)
+            
+            optimizer.zero_grad()
+            outputs = model(inputs)
+            loss = criterion(outputs, labels)
+            loss.backward()
+            
+            # Gradient clipping to prevent explosion
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            
+            optimizer.step()
+            
+            _, predicted = torch.max(outputs.data, 1)
+            train_total += labels.size(0)
+            train_correct += (predicted == labels).sum().item()
+            train_loss += loss.item() * inputs.size(0)
+        
+        train_accuracy = 100 * train_correct / train_total
+        train_loss = train_loss / len(train_loader.dataset)
+        
+        # Validation phase
+        model.eval()
+        val_loss = 0.0
+        val_correct = 0
+        val_total = 0
+        
+        with torch.no_grad():
+            # USE ALL VALIDATION BATCHES!
+            for inputs, labels in tqdm(val_loader, desc="Validation", leave=False):
+                inputs, labels = inputs.to(device), labels.to(device)
+                outputs = model(inputs)
+                loss = criterion(outputs, labels)
+                
+                _, predicted = torch.max(outputs.data, 1)
+                val_total += labels.size(0)
+                val_correct += (predicted == labels).sum().item()
+                val_loss += loss.item() * inputs.size(0)
+        
+        val_accuracy = 100 * val_correct / val_total
+        val_loss = val_loss / len(val_loader.dataset)
+        
+        # Update learning rate
+        scheduler.step()
+        current_lr = optimizer.param_groups[0]['lr']
+        
+        # Record history
+        history['train_loss'].append(train_loss)
+        history['train_acc'].append(train_accuracy)
+        history['val_loss'].append(val_loss)
+        history['val_acc'].append(val_accuracy)
+        history['learning_rate'].append(current_lr)
+        
+        print(f"   Train Loss: {train_loss:.4f}, Train Acc: {train_accuracy:.2f}%")
+        print(f"   Val Loss: {val_loss:.4f}, Val Acc: {val_accuracy:.2f}%")
+        print(f"   Learning Rate: {current_lr:.6f}")
+        
+        # Save best model
+        if val_accuracy > best_val_acc:
+            best_val_acc = val_accuracy
+            best_model_state = model.state_dict().copy()
+            torch.save({
+                'epoch': epoch,
+                'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'val_acc': best_val_acc,
+            }, f'/kaggle/working/{model_name}_best_finetuned.pth')
+            print(f"   New best model saved! Val Acc: {val_accuracy:.2f}%")
+    
+    # Restore best model
+    if best_model_state is not None:
+        model.load_state_dict(best_model_state)
+    
+    print(f"\n{model_name} improved fine-tuning complete")
+    print(f"Best validation accuracy: {best_val_acc:.2f}%")
+    
+    return model, history
+
+# ---------------------- IMPROVED TRAINING STRATEGY ----------------------
+
+print(" FINE-TUNING ")
+print("=" * 80)
+
+
+# Fine-tune all models with improved strategy
+resnet_model, resnet_history = improved_fine_tune(
+    model=resnet_model,
+    model_name="ResNet50",
+    train_loader=train_loader,
+    val_loader=val_loader,
+    epochs=10,
+    learning_rate=0.0001,
+    device=device,
+    unfreeze_last_n_layers=2  # Unfreeze last 2 layers
+)
+
+googlenet_model, googlenet_history = improved_fine_tune(
+    model=googlenet_model,
+    model_name="GoogLeNet",
+    train_loader=train_loader,
+    val_loader=val_loader,
+    epochs=10,
+    learning_rate=0.0001,
+    device=device,
+    unfreeze_last_n_layers=2
+)
+
+mobilenet_model, mobilenet_history = improved_fine_tune(
+    model=mobilenet_model,
+    model_name="MobileNetV2",
+    train_loader=train_loader,
+    val_loader=val_loader,
+    epochs=10,
+    learning_rate=0.0001,
+    device=device,
+    unfreeze_last_n_layers=3  # MobileNet benefits from more unfrozen layers
+)
+
+print("\n" + "=" * 80)
+print("ALL MODELS IMPROVED FINE-TUNING COMPLETE!")
+print("=" * 80)
+
+# Plot training histories
+print("\nPlotting improved training histories...")
+
+def plot_improved_history(history, model_name):
+    """Plot training history for improved fine-tuning"""
+    fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+    
+    # Loss curves
+    axes[0].plot(history['train_loss'], label='Train Loss', linewidth=2)
+    axes[0].plot(history['val_loss'], label='Val Loss', linewidth=2)
+    axes[0].set_xlabel('Epoch')
+    axes[0].set_ylabel('Loss')
+    axes[0].set_title(f'{model_name} - Loss Curves')
+    axes[0].legend()
+    axes[0].grid(True, alpha=0.3)
+    
+    # Accuracy curves
+    axes[1].plot(history['train_acc'], label='Train Acc', linewidth=2)
+    axes[1].plot(history['val_acc'], label='Val Acc', linewidth=2)
+    axes[1].set_xlabel('Epoch')
+    axes[1].set_ylabel('Accuracy (%)')
+    axes[1].set_title(f'{model_name} - Accuracy Curves')
+    axes[1].legend()
+    axes[1].grid(True, alpha=0.3)
+    
+    # Learning rate
+    axes[2].plot(history['learning_rate'], label='LR', linewidth=2, color='red')
+    axes[2].set_xlabel('Epoch')
+    axes[2].set_ylabel('Learning Rate')
+    axes[2].set_title(f'{model_name} - Learning Rate Schedule')
+    axes[2].set_yscale('log')
+    axes[2].legend()
+    axes[2].grid(True, alpha=0.3)
+    
+    plt.suptitle(f'{model_name} Improved Fine-tuning', fontsize=16, y=1.05)
+    plt.tight_layout()
+    plt.show()
+
+if 'resnet_history' in globals():
+    plot_improved_history(resnet_history, "ResNet50")
+if 'googlenet_history' in globals():
+    plot_improved_history(googlenet_history, "GoogLeNet")
+if 'mobilenet_history' in globals():
+    plot_improved_history(mobilenet_history, "MobileNetV2")
