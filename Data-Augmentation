@@ -1,0 +1,86 @@
+# ---------------------- DATA AUGMENTATION + VISUALIZATION ----------------------
+
+import matplotlib.pyplot as plt
+import numpy as np
+import random
+from torchvision import transforms, datasets
+from PIL import Image
+
+print("Visualizing Augmentation Effects")
+print("=" * 80)
+
+# -------------------- DEFINE REAL DATA AUGMENTATION --------------------
+train_transform = transforms.Compose([
+    transforms.RandomResizedCrop(224, scale=(0.8, 1.0)),
+    transforms.RandomHorizontalFlip(),
+    transforms.RandomRotation(20),
+    transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406],
+                         [0.229, 0.224, 0.225])
+])
+
+# Validation / Test = NO augmentation
+val_transform = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406],
+                         [0.229, 0.224, 0.225])
+])
+
+# -------------------- CONVERT TENSOR TO DISPLAYABLE IMAGE --------------------
+def to_numpy_img(tensor_img):
+    """Convert model tensor (CHW) → numpy image (HWC)."""
+    img = tensor_img.permute(1, 2, 0).numpy()
+    img = img * np.array([0.229, 0.224, 0.225]) + np.array([0.485, 0.456, 0.406])
+    return np.clip(img, 0, 1)
+
+# -------------------- LOAD RAW IMAGE --------------------
+dataset_raw = datasets.ImageFolder(DATA_PATH, transform=None)
+idx = random.randint(0, len(dataset_raw) - 1)
+
+raw_img, raw_label = dataset_raw[idx]
+raw_class = class_names[raw_label]
+
+print(f"Sample image class: {raw_class}")
+print(f"Original size: {raw_img.size}")
+
+# -------------------- CREATE VISUALIZATION GRID --------------------
+fig, axes = plt.subplots(3, 4, figsize=(16, 12))
+
+# Row 1 - Original
+axes[0, 0].imshow(np.array(raw_img))
+axes[0, 0].set_title(f"Original\nClass: {raw_class}", fontsize=11)
+axes[0, 0].axis("off")
+
+for i in range(1, 4):
+    axes[0, i].axis("off")
+
+# Row 2 - Validation (no augmentation)
+val_img = to_numpy_img(val_transform(raw_img))
+axes[1, 0].imshow(val_img)
+axes[1, 0].set_title("Validation\n(No Augmentation)", fontsize=10)
+axes[1, 0].axis("off")
+
+# Row 2 & 3 - Augmentations
+for i in range(3):
+    aug_img = to_numpy_img(train_transform(raw_img))
+    axes[1, i + 1].imshow(aug_img)
+    axes[1, i + 1].set_title(f"Augment #{i+1}", fontsize=10)
+    axes[1, i + 1].axis("off")
+
+for i in range(4):
+    aug_img = to_numpy_img(train_transform(raw_img))
+    axes[2, i].imshow(aug_img)
+    axes[2, i].set_title(f"Augment #{i+4}", fontsize=10)
+    axes[2, i].axis("off")
+
+# Save
+plt.suptitle("Data Augmentation Effects", fontsize=16, y=1.02)
+plt.tight_layout()
+
+save_path = "/kaggle/working/augmentation_visualization.png"
+plt.savefig(save_path, dpi=150, bbox_inches="tight")
+plt.show()
+
+print(f"\nSaved augmentation visualization to: {save_path}")
